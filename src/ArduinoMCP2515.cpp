@@ -12,6 +12,7 @@
 #include <107-Arduino-MCP2515.h>
 
 #include <algorithm>
+#include <cstring>
 
 /**************************************************************************************
  * NAMESPACE
