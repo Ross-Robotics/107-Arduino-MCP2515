@@ -18,6 +18,8 @@
 #undef min
 #include <functional>
 
+#include <rrl_spi_types/rrl_spi_types.hpp>
+
 #include "MCP2515_Const.h"
 #include "MCP2515_Types.h"
 
@@ -34,7 +36,9 @@ namespace MCP2515
 
 typedef std::function<void()>                 SpiSelectFunc;
 typedef std::function<void()>                 SpiDeselectFunc;
-typedef std::function<uint8_t(uint8_t const)> SpiTransferFunc;
+
+using SpiAsyncTransferFunc = RRL::Platform::SPI::AsyncTransferFunc;
+using SpiCompletionCallback = RRL::Platform::SPI::CompletionCallback;
 
 enum class TxB : uint8_t
 {
@@ -86,33 +90,37 @@ class MCP2515_Io
 
 public:
 
-  MCP2515_Io(SpiSelectFunc select, SpiDeselectFunc deselect, SpiTransferFunc transfer, MicroSecondFunc micros);
+  MCP2515_Io(SpiSelectFunc select, SpiDeselectFunc deselect, SpiAsyncTransferFunc async_transfer, MicroSecondFunc micros);
 
 
   static uint8_t constexpr TX_BUF_SIZE = 5 + 8;
   static uint8_t constexpr RX_BUF_SIZE = TX_BUF_SIZE;
+  static uint8_t constexpr MAX_BUF_SIZE = 1 + TX_BUF_SIZE; /* instruction + payload */
 
 
-  void    reset();
-  uint8_t status();
-  uint8_t readRegister  (Register const reg);
-  void    writeRegister (Register const reg, uint8_t const data);
-  void    writeRegister (Register const reg, uint8_t const * data, size_t const num_bytes);
-  void    modifyRegister(Register const reg, uint8_t const mask, uint8_t const data);
-  void    setBit        (Register const reg, uint8_t const bit_pos);
-  void    clrBit        (Register const reg, uint8_t const bit_pos);
-  void    loadTxBuffer  (TxB const txb, uint8_t const * tx_buf_data); /* tx_buf_data = {SIDH, SIDL, EID8, EID0, DLC, DATA[0-8 Byte] } */
-  void    requestTx     (TxB const txb);
-  void    readRxBuffer  (RxB const rxb, uint8_t * rx_buf_data);       /* rx_buf_data = {SIDH, SIDL, EID8, EID0, DLC, DATA[0-8 Byte] } */
+  void    reset       (SpiCompletionCallback on_complete);
+  void    status      (uint8_t * result, SpiCompletionCallback on_complete);
+  void    readRegister  (Register const reg, uint8_t * result, SpiCompletionCallback on_complete);
+  void    writeRegister (Register const reg, uint8_t const data, SpiCompletionCallback on_complete);
+  void    writeRegister (Register const reg, uint8_t const * data, size_t const num_bytes, SpiCompletionCallback on_complete);
+  void    modifyRegister(Register const reg, uint8_t const mask, uint8_t const data, SpiCompletionCallback on_complete);
+  void    setBit        (Register const reg, uint8_t const bit_pos, SpiCompletionCallback on_complete);
+  void    clrBit        (Register const reg, uint8_t const bit_pos, SpiCompletionCallback on_complete);
+  void    loadTxBuffer  (TxB const txb, uint8_t const * tx_buf_data, SpiCompletionCallback on_complete);
+  void    requestTx     (TxB const txb, SpiCompletionCallback on_complete);
+  void    readRxBuffer  (RxB const rxb, uint8_t * rx_buf_data, SpiCompletionCallback on_complete);
 
 
 private:
 
   SpiSelectFunc _select;
   SpiDeselectFunc _deselect;
-  SpiTransferFunc _transfer;
+  SpiAsyncTransferFunc _async_transfer;
   MicroSecondFunc _micros;
 
+  /* Scratch buffers — only one SPI operation active at a time per bus */
+  uint8_t _tx_buf[MAX_BUF_SIZE];
+  uint8_t _rx_buf[MAX_BUF_SIZE];
 };
 
 static_assert(sizeof(RxTxBuffer) == MCP2515_Io::TX_BUF_SIZE, "Union RxTxBuffer exceeds expected size of MCP2515_Io::TX/RX_BUF_SIZE bytes");

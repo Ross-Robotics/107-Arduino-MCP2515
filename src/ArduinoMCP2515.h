@@ -94,7 +94,7 @@ public:
 
   ArduinoMCP2515(MCP2515::SpiSelectFunc select,
                  MCP2515::SpiDeselectFunc deselect,
-                 MCP2515::SpiTransferFunc transfer,
+                 MCP2515::SpiAsyncTransferFunc async_transfer,
                  MicroSecondFunc micros,
                  MilliSecondFunc millis,
                  OnReceiveBufferFullFunc on_rx_buf_full,
@@ -104,34 +104,30 @@ public:
 
   ArduinoMCP2515(MCP2515::SpiSelectFunc select,
                  MCP2515::SpiDeselectFunc deselect,
-                 MCP2515::SpiTransferFunc transfer,
+                 MCP2515::SpiAsyncTransferFunc async_transfer,
                  MicroSecondFunc micros,
                  MilliSecondFunc millis,
                  OnReceiveBufferFullFunc on_rx_buf_full,
                  OnTransmitBufferEmptyFunc on_tx_buf_empty)
-  : ArduinoMCP2515{select, deselect, transfer, micros, millis, on_rx_buf_full, on_tx_buf_empty, nullptr, nullptr}
+  : ArduinoMCP2515{select, deselect, async_transfer, micros, millis, on_rx_buf_full, on_tx_buf_empty, nullptr, nullptr}
   { }
 
 
-  void begin();
+  void begin(MCP2515::SpiCompletionCallback on_complete);
 
-  void setBitRate(CanBitRate const bit_rate);
+  void setBitRate(CanBitRate const bit_rate, MCP2515::SpiCompletionCallback on_complete);
 
-  inline bool setNormalMode    () { return _cfg.setMode(MCP2515::Mode::Normal);     }
-  inline bool setSleepMode     () { return _cfg.setMode(MCP2515::Mode::Sleep);      }
-  inline bool setLoopbackMode  () { return _cfg.setMode(MCP2515::Mode::Loopback);   }
-  inline bool setListenOnlyMode() { return _cfg.setMode(MCP2515::Mode::ListenOnly); }
-  inline bool setConfigMode    () { return _cfg.setMode(MCP2515::Mode::Config);     }
+  void setNormalMode    (std::function<void(bool)> on_complete) { _cfg.setMode(MCP2515::Mode::Normal, std::move(on_complete)); }
+  void setSleepMode     (std::function<void(bool)> on_complete) { _cfg.setMode(MCP2515::Mode::Sleep, std::move(on_complete)); }
+  void setLoopbackMode  (std::function<void(bool)> on_complete) { _cfg.setMode(MCP2515::Mode::Loopback, std::move(on_complete)); }
+  void setListenOnlyMode(std::function<void(bool)> on_complete) { _cfg.setMode(MCP2515::Mode::ListenOnly, std::move(on_complete)); }
+  void setConfigMode    (std::function<void(bool)> on_complete) { _cfg.setMode(MCP2515::Mode::Config, std::move(on_complete)); }
 
-  void enableFilter(MCP2515::RxB const rxb, uint32_t const mask, uint32_t const * filter, size_t const filter_size);
+  void enableFilter(MCP2515::RxB const rxb, uint32_t const mask, uint32_t const * filter, size_t const filter_size, MCP2515::SpiCompletionCallback on_complete);
 
-#if LIBCANARD
-  bool transmit(CanardFrame const & frame);
-#else
-  bool transmit(uint32_t const id, uint8_t const * data, uint8_t const len);
-#endif
+  bool transmit(uint32_t const id, uint8_t const * data, uint8_t const len, MCP2515::SpiCompletionCallback on_complete);
 
-  void onExternalEventHandler();
+  void onExternalEventHandler(MCP2515::SpiCompletionCallback on_complete);
 
 
 private:
@@ -145,13 +141,26 @@ private:
   OnCanErrorFunc _on_error;
   OnCanWarningFunc _on_warning;
 
-  bool transmitCANFrame        (uint32_t const id, uint8_t const * data, uint8_t const len);
-  void onReceiveBuffer_0_Full  ();
-  void onReceiveBuffer_1_Full  ();
-  void onTransmitBuffer_0_Empty();
-  void onTransmitBuffer_1_Empty();
-  void onTransmitBuffer_2_Empty();
+  /* Scratch state for async operations */
+  uint8_t _status_result{0};
+  uint8_t _error_result{0};
+  uint8_t _txb_ctrl_result{0};
+
+  /* Async receive state */
+  uint32_t _rx_id{0};
+  uint8_t  _rx_data[8]{};
+  uint8_t  _rx_len{0};
+
+  void transmitCANFrame        (uint32_t const id, uint8_t const * data, uint8_t const len, MCP2515::SpiCompletionCallback on_complete);
+  void onReceiveBuffer_0_Full  (MCP2515::SpiCompletionCallback on_complete);
+  void onReceiveBuffer_1_Full  (MCP2515::SpiCompletionCallback on_complete);
+  void onTransmitBuffer_0_Empty(MCP2515::SpiCompletionCallback on_complete);
+  void onTransmitBuffer_1_Empty(MCP2515::SpiCompletionCallback on_complete);
+  void onTransmitBuffer_2_Empty(MCP2515::SpiCompletionCallback on_complete);
   void onReceiveBuffer_n_Full  (unsigned long const timestamp_us, uint32_t const id, uint8_t const * data, uint8_t const len) const;
+
+  void handleEventStatus(MCP2515::SpiCompletionCallback on_complete);
+  void handleErrors     (MCP2515::SpiCompletionCallback on_complete);
 };
 
 #endif /* ARDUINO_MCP2515_H_ */

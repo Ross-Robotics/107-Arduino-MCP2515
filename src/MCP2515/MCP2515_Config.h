@@ -96,32 +96,36 @@ public:
   MCP2515_Config(MCP2515_Io & io, MilliSecondFunc millis);
 
 
-         bool setMode            (Mode const mode);
-         void setBitRateConfig   (CanBitRateConfig const bit_rate_config);
+         void setMode            (Mode const mode, std::function<void(bool)> on_complete);
+         void setBitRateConfig   (CanBitRateConfig const bit_rate_config, SpiCompletionCallback on_complete);
 
-  inline void setFilterId_RxF0  (uint32_t const id)   { setFilterId(Register::RXF0SIDH, id); }
-  inline void setFilterId_RxF1  (uint32_t const id)   { setFilterId(Register::RXF1SIDH, id); }
-  inline void setFilterId_RxF2  (uint32_t const id)   { setFilterId(Register::RXF2SIDH, id); }
-  inline void setFilterId_RxF3  (uint32_t const id)   { setFilterId(Register::RXF3SIDH, id); }
-  inline void setFilterId_RxF4  (uint32_t const id)   { setFilterId(Register::RXF4SIDH, id); }
-  inline void setFilterId_RxF5  (uint32_t const id)   { setFilterId(Register::RXF5SIDH, id); }
-  inline void setFilterMask_RxB0(uint32_t const mask) { setFilterMask(Register::RXM0SIDH, mask); }
-  inline void setFilterMask_RxB1(uint32_t const mask) { setFilterMask(Register::RXM1SIDH, mask); }
+  inline void setFilterId_RxF0  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF0SIDH, id, std::move(on_complete)); }
+  inline void setFilterId_RxF1  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF1SIDH, id, std::move(on_complete)); }
+  inline void setFilterId_RxF2  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF2SIDH, id, std::move(on_complete)); }
+  inline void setFilterId_RxF3  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF3SIDH, id, std::move(on_complete)); }
+  inline void setFilterId_RxF4  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF4SIDH, id, std::move(on_complete)); }
+  inline void setFilterId_RxF5  (uint32_t const id, SpiCompletionCallback on_complete)   { setFilterId(Register::RXF5SIDH, id, std::move(on_complete)); }
+  inline void setFilterMask_RxB0(uint32_t const mask, SpiCompletionCallback on_complete) { setFilterMask(Register::RXM0SIDH, mask, std::move(on_complete)); }
+  inline void setFilterMask_RxB1(uint32_t const mask, SpiCompletionCallback on_complete) { setFilterMask(Register::RXM1SIDH, mask, std::move(on_complete)); }
 
-  inline void enableIntFlag      (CANINTE const int_flag) { _io.setBit(Register::CANINTE, bp(int_flag)); }
-  inline void disableFilter_RxB0 ()                       { _io.modifyRegister(Register::RXB0CTRL, RXB0CTRL_RXM_MASK, RXB0CTRL_RXM_MASK); }
-  inline void disableFilter_RxB1 ()                       { _io.modifyRegister(Register::RXB1CTRL, RXB1CTRL_RXM_MASK, RXB1CTRL_RXM_MASK); }
-  inline void enableRollover_RxB0()                       { _io.setBit(Register::RXB0CTRL, bp(RXB0CTRL::BUKT)); }
-  inline void enableFilter_RxB0  ()                       { _io.modifyRegister(Register::RXB0CTRL, RXB0CTRL_RXM_MASK, 0); }
-  inline void enableFilter_RxB1  ()                       { _io.modifyRegister(Register::RXB1CTRL, RXB1CTRL_RXM_MASK, 0); }
+  inline void enableIntFlag      (CANINTE const int_flag, SpiCompletionCallback on_complete) { _io.setBit(Register::CANINTE, bp(int_flag), std::move(on_complete)); }
+  inline void disableFilter_RxB0 (SpiCompletionCallback on_complete)                        { _io.modifyRegister(Register::RXB0CTRL, RXB0CTRL_RXM_MASK, RXB0CTRL_RXM_MASK, std::move(on_complete)); }
+  inline void disableFilter_RxB1 (SpiCompletionCallback on_complete)                        { _io.modifyRegister(Register::RXB1CTRL, RXB1CTRL_RXM_MASK, RXB1CTRL_RXM_MASK, std::move(on_complete)); }
+  inline void enableRollover_RxB0(SpiCompletionCallback on_complete)                        { _io.setBit(Register::RXB0CTRL, bp(RXB0CTRL::BUKT), std::move(on_complete)); }
+  inline void enableFilter_RxB0  (SpiCompletionCallback on_complete)                        { _io.modifyRegister(Register::RXB0CTRL, RXB0CTRL_RXM_MASK, 0, std::move(on_complete)); }
+  inline void enableFilter_RxB1  (SpiCompletionCallback on_complete)                        { _io.modifyRegister(Register::RXB1CTRL, RXB1CTRL_RXM_MASK, 0, std::move(on_complete)); }
 
 
 private:
   MCP2515_Io & _io;
   MilliSecondFunc _millis;
 
-  void setFilterId  (Register const rxf_n_sidh, uint32_t const id);
-  void setFilterMask(Register const rxm_n_sidh, uint32_t const mask);
+  /* Scratch state for async setMode polling */
+  uint8_t _mode_poll_result{0};
+
+  void setFilterId  (Register const rxf_n_sidh, uint32_t const id, SpiCompletionCallback on_complete);
+  void setFilterMask(Register const rxm_n_sidh, uint32_t const mask, SpiCompletionCallback on_complete);
+  void pollModeReady(uint8_t mode_val, unsigned long start, std::function<void(bool)> on_complete);
 };
 
 /**************************************************************************************

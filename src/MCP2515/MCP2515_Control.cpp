@@ -37,7 +37,7 @@ MCP2515_Control::MCP2515_Control(MCP2515_Io & io)
  * PUBLIC MEMBER FUNCTIONS
  **************************************************************************************/
 
-void MCP2515_Control::transmit(TxB const txb, uint32_t const id, uint8_t const * data, uint8_t const len)
+void MCP2515_Control::transmit(TxB const txb, uint32_t const id, uint8_t const * data, uint8_t const len, SpiCompletionCallback on_complete)
 {
   RxTxBuffer tx_buffer;
 
@@ -67,48 +67,51 @@ void MCP2515_Control::transmit(TxB const txb, uint32_t const id, uint8_t const *
   /* Load data buffer */
   memcpy(tx_buffer.reg.data, data, std::min<uint8_t>(len, 8));
 
-  /* Write to transmit buffer */
-  _io.loadTxBuffer(txb, tx_buffer.buf);
-
-  /* Request transmission */
-  _io.requestTx(txb);
+  /* Write to transmit buffer, then request transmission */
+  _io.loadTxBuffer(txb, tx_buffer.buf,
+    [this, txb, on_complete = std::move(on_complete)]() {
+      _io.requestTx(txb, std::move(on_complete));
+    });
 }
 
-void MCP2515_Control::receive(RxB const rxb, uint32_t & id, uint8_t * data, uint8_t & len)
+void MCP2515_Control::receive(RxB const rxb, uint32_t & id, uint8_t * data, uint8_t & len, SpiCompletionCallback on_complete)
 {
-  RxTxBuffer rx_buffer;
-
   /* Read content of receive buffer */
-  _io.readRxBuffer(rxb, rx_buffer.buf);
+  _io.readRxBuffer(rxb, _rx_buffer.buf,
+    [this, rxb, &id, data, &len, on_complete = std::move(on_complete)]() {
+      /* Assemble ID from registers */
+      id = (static_cast<uint32_t>(_rx_buffer.reg.sidh) << 3) + (static_cast<uint32_t>(_rx_buffer.reg.sidl) >> 5);
 
-  /* Assemble ID from registers */
-  id = (static_cast<uint32_t>(rx_buffer.reg.sidh) << 3) + (static_cast<uint32_t>(rx_buffer.reg.sidl) >> 5);
+      if((_rx_buffer.reg.sidl & bm(RXBnSIDL::IDE)) == bm(RXBnSIDL::IDE))
+      {
+        id = (id << 2) + (_rx_buffer.reg.sidl & 0x03);
+        id = (id << 8) + _rx_buffer.reg.eid8;
+        id = (id << 8) + _rx_buffer.reg.eid0;
+        id |= CAN_EFF_BITMASK;
+      }
 
-  if((rx_buffer.reg.sidl & bm(RXBnSIDL::IDE)) == bm(RXBnSIDL::IDE))
-  {
-    id = (id << 2) + (rx_buffer.reg.sidl & 0x03);
-    id = (id << 8) + rx_buffer.reg.eid8;
-    id = (id << 8) + rx_buffer.reg.eid0;
-    id |= CAN_EFF_BITMASK;
-  }
+      Register const ctrl_reg_addr = (rxb == RxB::RxB0) ? Register::RXB0CTRL : Register::RXB1CTRL;
+      _io.readRegister(ctrl_reg_addr, &_ctrl_reg_result,
+        [this, &id, data, &len, on_complete = std::move(on_complete)]() {
+          if((_ctrl_reg_result & bm(RXB0CTRL::RXRTR)) == bm(RXB0CTRL::RXRTR))
+          {
+            id |= CAN_RTR_BITMASK;
+          }
 
-  Register const ctrl_reg_addr = (rxb == RxB::RxB0) ? Register::RXB0CTRL : Register::RXB1CTRL;
-  uint8_t const ctrl_reg_val = _io.readRegister(ctrl_reg_addr);
-  if((ctrl_reg_val & bm(RXB0CTRL::RXRTR)) == bm(RXB0CTRL::RXRTR))
-  {
-    id |= CAN_RTR_BITMASK;
-  }
+          /* Read amount of bytes received */
+          len = _rx_buffer.reg.dlc & 0x0F;
 
-  /* Read amount of bytes received */
-  len = rx_buffer.reg.dlc & 0x0F;
+          /* Copy received data */
+          memcpy(data, _rx_buffer.reg.data, std::min<uint8_t>(len, 8));
 
-  /* Call registered callback with received data */
-  memcpy(data, rx_buffer.reg.data, std::min<uint8_t>(len, 8));
+          if (on_complete) on_complete();
+        });
+    });
 }
 
-uint8_t MCP2515_Control::error()
+void MCP2515_Control::error(uint8_t * result, SpiCompletionCallback on_complete)
 {
-  return _io.readRegister(Register::EFLG);
+  _io.readRegister(Register::EFLG, result, std::move(on_complete));
 }
 
 /**************************************************************************************

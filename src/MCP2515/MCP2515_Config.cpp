@@ -32,35 +32,51 @@ MCP2515_Config::MCP2515_Config(MCP2515_Io & io, MilliSecondFunc millis)
  * PUBLIC MEMBER FUNCTIONS
  **************************************************************************************/
 
-bool MCP2515_Config::setMode(Mode const mode)
+void MCP2515_Config::setMode(Mode const mode, std::function<void(bool)> on_complete)
 {
   uint8_t const mode_val = static_cast<uint8_t>(mode);
+  unsigned long const start = _millis();
 
-  _io.modifyRegister(Register::CANCTRL, CANCTRL_REQOP_MASK, mode_val);
-
-  for(unsigned long const start = _millis(); (_millis()- start) < 10; )
-  {
-    uint8_t const canstat_op_mode = (_io.readRegister(Register::CANSTAT) & CANSTAT_OP_MASK);
-    if(canstat_op_mode == mode_val) {
-      return true;
-    }
-  }
-
-  return false;
+  _io.modifyRegister(Register::CANCTRL, CANCTRL_REQOP_MASK, mode_val,
+    [this, mode_val, start, on_complete = std::move(on_complete)]() {
+      pollModeReady(mode_val, start, std::move(on_complete));
+    });
 }
 
-void MCP2515_Config::setBitRateConfig(CanBitRateConfig const bit_rate_config)
+void MCP2515_Config::pollModeReady(uint8_t mode_val, unsigned long start, std::function<void(bool)> on_complete)
 {
-  _io.writeRegister(Register::CNF1, bit_rate_config.CNF1);
-  _io.writeRegister(Register::CNF2, bit_rate_config.CNF2);
-  _io.writeRegister(Register::CNF3, bit_rate_config.CNF3);
+  if ((_millis() - start) >= 10) {
+    if (on_complete) on_complete(false);
+    return;
+  }
+
+  _io.readRegister(Register::CANSTAT, &_mode_poll_result,
+    [this, mode_val, start, on_complete = std::move(on_complete)]() {
+      uint8_t const canstat_op_mode = (_mode_poll_result & CANSTAT_OP_MASK);
+      if (canstat_op_mode == mode_val) {
+        if (on_complete) on_complete(true);
+      } else {
+        pollModeReady(mode_val, start, std::move(on_complete));
+      }
+    });
+}
+
+void MCP2515_Config::setBitRateConfig(CanBitRateConfig const bit_rate_config, SpiCompletionCallback on_complete)
+{
+  _io.writeRegister(Register::CNF1, bit_rate_config.CNF1,
+    [this, bit_rate_config, on_complete = std::move(on_complete)]() {
+      _io.writeRegister(Register::CNF2, bit_rate_config.CNF2,
+        [this, bit_rate_config, on_complete = std::move(on_complete)]() {
+          _io.writeRegister(Register::CNF3, bit_rate_config.CNF3, std::move(on_complete));
+        });
+    });
 }
 
 /**************************************************************************************
  * PRIVATE MEMBER FUNCTIONS
  **************************************************************************************/
 
-void MCP2515_Config::setFilterId(Register const rxf_n_sidh, uint32_t const id)
+void MCP2515_Config::setFilterId(Register const rxf_n_sidh, uint32_t const id, SpiCompletionCallback on_complete)
 {
   RxFilterId filter_id;
 
@@ -73,10 +89,10 @@ void MCP2515_Config::setFilterId(Register const rxf_n_sidh, uint32_t const id)
   filter_id.reg.sidl |= is_ext ? bm(RXFnSIDL::EXIDE) : 0;
   filter_id.reg.sidh  = static_cast<uint8_t>((id & 0x1FE00000) >> 21);
 
-  _io.writeRegister(rxf_n_sidh, filter_id.buf, sizeof(filter_id.buf));
+  _io.writeRegister(rxf_n_sidh, filter_id.buf, sizeof(filter_id.buf), std::move(on_complete));
 }
 
-void MCP2515_Config::setFilterMask(Register const rxm_n_sidh, uint32_t const mask)
+void MCP2515_Config::setFilterMask(Register const rxm_n_sidh, uint32_t const mask, SpiCompletionCallback on_complete)
 {
   RxFilterMask filter_mask;
 
@@ -86,7 +102,7 @@ void MCP2515_Config::setFilterMask(Register const rxm_n_sidh, uint32_t const mas
   filter_mask.reg.sidl += static_cast<uint8_t>((mask & 0x001C0000) >> 16) << 3;
   filter_mask.reg.sidh  = static_cast<uint8_t>((mask & 0x1FE00000) >> 21);
 
-  _io.writeRegister(rxm_n_sidh, filter_mask.buf, sizeof(filter_mask.buf));
+  _io.writeRegister(rxm_n_sidh, filter_mask.buf, sizeof(filter_mask.buf), std::move(on_complete));
 }
 
 /**************************************************************************************
